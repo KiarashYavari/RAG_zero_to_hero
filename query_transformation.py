@@ -85,3 +85,58 @@ retrieval_chain = generate_queries | retriever.map()
 # ** We retrieved 15 documents in total, but some of them are duplicates.**
 
 # Combine documents and remove duplicates
+def get_unique_union(documents: list[list]):
+    """Unique union of retrieved documents."""
+    # this part is responsible to trasform this:
+    # [[A, B, C], [B, D, A], [C, A, E]]
+    flattened_docs = [
+        dumps(doc)
+        for sublist in documents
+        for doc in sublist
+    ]
+    # into this: [A, B, C, B, D, A, C, A, E]
+    
+    # use a python set to remove duplicates
+    unique_docs = list(set(flattened_docs))
+
+    # loads >> each serialized string back to langchain document
+    return [loads(doc) for doc in unique_docs]
+
+# Why do we need dumps()?
+# LangChain Document objects are not hashable by default, so we cannot directly 
+# put them inside a Python set.
+
+# dumps() serializes a LangChain object into a JSON string.
+# For example:
+
+# doc = Document(
+#     page_content="Task decomposition breaks complex tasks into subtasks.",
+#     metadata={"source": "blog"}
+# )
+
+# After serialization, we have a string representing the document's content, metadata, and object structure.
+# Python strings are hashable, so we can use a set to remove duplicates.
+
+# One limitation is that a Python set does not preserve the original retrieval order.
+
+# Complete the retrieval chain
+# connect all three components:
+retrieval_chain = (
+    generate_queries
+    | retriever.map()
+    | get_unique_union
+)
+
+# retrive documents- based on LLM generated questions out of user question
+question = "What is task decomposition for LLM agents?"
+
+docs = retrieval_chain.invoke({
+    "question": question
+})
+
+print(len(docs))
+
+# Stage	                Input	                Output
+# Query generation	    dict	                list[str]
+# Document retrieval	list[str]	            list[list[Document]]
+# Unique union	        list[list[Document]]	list[Document]
