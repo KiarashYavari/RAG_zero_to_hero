@@ -1,0 +1,87 @@
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_core.load import dumps, loads
+
+llm = ChatGoogleGenerativeAI(
+    model="gemini-3.5-flash-lite",
+    temperature=0
+)
+
+template = """You are an AI language model assistant.
+
+Your task is to generate five different versions of the given
+user question to retrieve relevant documents from a vector database.
+
+By generating multiple perspectives on the user question,
+your goal is to overcome some of the limitations of
+distance-based similarity search.
+
+Provide the alternative questions separated by newlines.
+Do not include numbering or additional explanations.
+
+Original question: {question}
+"""
+
+prompt_perspectives = ChatPromptTemplate.from_template(template)
+
+generate_queries = (
+    prompt_perspectives
+    | llm
+    | StrOutputParser()
+    | (lambda x: x.splitlines())
+)
+
+# Component	                Responsibility	                                Output type
+# prompt_perspectives	    Inserts the original question into the prompt	ChatPromptValue
+# llm	                    Generates alternative questions	                AIMessage
+# StrOutputParser()	        Extracts the text from the AI message	         str
+# lambda x: x.splitlines()	Splits the text into individual questions	    list[str]
+
+# An example output could be:
+[
+    "How do LLM agents break complex tasks into smaller subtasks?",
+    "What techniques are used for task decomposition in AI agents?",
+    "How does task planning work in autonomous LLM agents?",
+    "What is the role of task decomposition in agent reasoning?",
+    "How do language models divide complex problems into manageable steps?"
+]
+# Does generating five queries require five LLM API calls? No.
+
+# We make one LLM call and receive one response containing five questions. The parser and 
+# lambda function process that response locally, without making additional API calls.
+
+# Retrieve documents for each generated query
+# This part does not depend on OpenAI or Gemini. We can reuse your existing Chroma retriever.
+
+retrieval_chain = generate_queries | retriever.map()
+# normal retriever: retriever.invoke("What is task decomposition?")
+# generate_queries returns a list of questions, not a single question.
+
+# The .map() method applies the retriever independently to every element of that list and 
+# returns a list of results.
+# conceptually equivalent to:
+"""
+    results = []
+
+    for query in queries:
+        results.append(retriever.invoke(query))
+"""
+# assuming your retriever retrieves three documents per query:
+# retriever = vectorstore.as_retriever(
+#     search_kwargs={"k": 3}
+# )
+
+# output could look like this:
+"""
+    [
+        [Document_A, Document_B, Document_C],  # Query 1
+        [Document_B, Document_D, Document_A],  # Query 2
+        [Document_C, Document_A, Document_E],  # Query 3
+        [Document_F, Document_B, Document_C],  # Query 4
+        [Document_A, Document_G, Document_B]   # Query 5
+    ]
+"""
+# ** We retrieved 15 documents in total, but some of them are duplicates.**
+
+# Combine documents and remove duplicates
