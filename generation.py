@@ -7,7 +7,8 @@ from langchain_community.vectorstores import Chroma
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 from langsmith import Client
-
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.runnables import RunnablePassthrough
 
 # Load Documents
 loader = WebBaseLoader(
@@ -78,45 +79,128 @@ llm = ChatGoogleGenerativeAI(
 # 1.0	                Unscaled logits	        General-purpose generation
 # 1.5–2.0	            Highly random	        Creative experimentation, where supported
 
-# Chain
-chain = prompt | llm
+# Chain for simple run
+# chain = prompt | llm
 
 
-# Run
+# Run -- no parser or runnable pass through
+"""
 response = chain.invoke({
     "context": format_docs(docs),
     "question": "What is Task Decomposition?"
 })
 
 print(response.content)
+"""
+# What is RunnablePassthrough()?
 
-# Input Dictionary
-#        │
-#        ▼
-# ChatPromptTemplate
-#        │
-#        ▼
-# Formatted Prompt
-#        │
-#        ▼
-# ChatGoogleGenerativeAI
-#        │
-#        ▼
-# AIMessage
-#        │
-#        ▼
-# StrOutputParser
-#        │
-#        ▼
-# Python String (Final Answer)
+    #     "What is Task Decomposition?"
+    #                 │
+    #        ┌────────┴────────┐
+    #        ▼                 ▼
+    #    retriever      RunnablePassthrough()
+    #        │                 │
+    #        ▼                 │
+    #   format_docs()          │
+    #        │                 │
+    #        ▼                 ▼
+    #     context           question
+    #        │                 │
+    #        └────────┬────────┘
+    #                 ▼
+    #           Dictionary
+
+# What is parser?
+# whithout parser we recieve something like this:
+# AIMessage(
+#     content="Task decomposition is...",
+#     response_metadata={...},
+#     usage_metadata={...},
+#     id="..."
+# )
+# StrOutputParser() extracts the generated text from the LLM's response and returns it as a Python string.
+
+# complete run -- with RunnablePassthrough and StrOutputParser
+rag_chain = (
+    {
+        "context": retriever | format_docs,
+        "question": RunnablePassthrough()
+    }
+    | prompt
+    | llm
+    | StrOutputParser()
+)
+
+response = rag_chain.invoke("What is Task Decomposition?")
+
+print(response)
+
+# Understanding the pipe operator (|)
+# The pipe operator connects components 
+# so that the output of one component becomes the input of the next.
+# Your LCEL chain is conceptually equivalent to the following traditional Python implementation:
+"""
+def rag_pipeline(question):
+
+    # Retrieval
+    docs = retriever.invoke(question)
+
+    # Format documents
+    context = format_docs(docs)
+
+    # Construct prompt
+    formatted_prompt = prompt.invoke({
+        "context": context,
+        "question": question
+    })
+
+    # Generate answer
+    response = llm.invoke(formatted_prompt)
+
+    # Parse output
+    answer = StrOutputParser().invoke(response)
+
+    return answer   
+"""
+# User Question
+#       │
+#       ├─────────────────────────────┐
+#       ▼                             │
+# Gemini Query Embedding              │
+#       │                             │
+#       ▼                             │
+# Chroma Similarity Search            │
+#       │                             │
+#       ▼                             │
+# Retrieved Documents                 │
+#       │                             │
+#       ▼                             ▼
+# format_docs()              RunnablePassthrough()
+#       │                             │
+#       └──────────────┬──────────────┘
+#                      ▼
+#              ChatPromptTemplate
+#                      │
+#                      ▼
+#             ChatGoogleGenerativeAI
+#                      │
+#                      ▼
+#                 AIMessage
+#                      │
+#                      ▼
+#               StrOutputParser
+#                      │
+#                      ▼
+#                 Final Answer
 
 # we can dowload the prompt template from langchain hub:
+"""
 client = Client()
 
 financial_rag_prompt = client.pull_prompt("my-company/financial-rag")
 
 print(prompt_hub_rag)
-
+"""
 # LangChain Hub is a repository where developers can publish, share, discover, and reuse prompt templates. 
 # Its prompt management functionality is now integrated into LangSmith.
 
@@ -130,3 +214,6 @@ print(prompt_hub_rag)
 # The returned object is a ChatPromptTemplate, 
 # which is the same type of object we created manually earlier in our RAG project.
 
+# Security note: Recent LangSmith versions restrict the loading of untrusted public prompts. 
+# If you encounter this restriction, review the prompt and its configuration before enabling public prompt loading. 
+# Public prompts can contain serialized objects and configurations, not just plain text.
