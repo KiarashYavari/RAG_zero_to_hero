@@ -85,5 +85,76 @@ vectorstore = Chroma.from_documents(
 
 # initialize the retriever
 retriever = vectorstore.as_retriever(
-    search_kwargs={"k": 1} # k nearest neighbors
+    search_kwargs={"k": 4} # k nearest neighbors
 )
+
+# Initialize Gemini LLM
+llm = ChatGoogleGenerativeAI(
+    model="gemini-3.5-flash-lite",
+    temperature=0
+)
+
+# RAG-Fusion query generation
+template = """
+You are an AI assistant that generates multiple search queries
+to improve retrieval from a vector database.
+
+Generate 4 different search queries related to the user's question.
+
+Each query should approach the topic from a different perspective.
+
+Return exactly 4 queries, one per line.
+Do not include numbering, bullets, or explanations.
+
+Original question: {question}
+"""
+
+prompt_rag_fusion = ChatPromptTemplate.from_template(template)
+
+def parse_queries(text: str) -> list[str]:
+    queries = []
+
+    for line in text.splitlines():
+        line = line.strip()
+        line = re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", line)
+
+        if line:
+            queries.append(line)
+
+    return queries[:4]
+
+
+generate_queries = (
+    prompt_rag_fusion
+    | llm
+    | StrOutputParser()
+    | RunnableLambda(parse_queries)
+)
+
+# Let's understand this chain.
+
+# 1. prompt_rag_fusion
+
+# Receives the user's question and creates the prompt.
+
+# 2. llm
+
+# Sends the prompt to Gemini.
+
+# 3. StrOutputParser()
+
+# Converts Gemini's response into a Python string.
+
+# 4. RunnableLambda(parse_queries)
+
+# Converts the string into a list of search queries and removes common numbering or bullet prefixes.
+
+# test generate queries chain
+question = "What is task decomposition for LLM agents?"
+
+queries = generate_queries.invoke({
+    "question": question
+})
+
+for query in queries:
+    print(query)
