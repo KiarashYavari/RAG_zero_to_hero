@@ -241,3 +241,36 @@ def reciprocal_rank_fusion(
         (documents[doc_key], score)
         for doc_key, score in reranked_results
     ]
+
+# Build the RAG-Fusion retrieval chain
+retrieval_chain_rag_fusion = (
+    generate_queries
+    | retriever.map()
+    | RunnableLambda(reciprocal_rank_fusion)
+)
+# retriever.map()
+# This applies the retriever to every query in our list.
+# The result is a nested list:
+"""
+[
+    [doc1, doc2, doc3, doc4],  # Query 1 results
+    [doc2, doc5, doc1, doc6],  # Query 2 results
+    [doc3, doc1, doc7, doc8],  # Query 3 results
+    [doc1, doc5, doc2, doc9]   # Query 4 results
+]
+"""
+# execute retrieval chain
+question = "What is task decomposition for LLM agents?"
+
+docs = retrieval_chain_rag_fusion.invoke({
+    "question": question
+})
+
+print("Total unique retrieved documents:", len(docs))
+
+# inspect the top results
+for rank, (doc, score) in enumerate(docs[:5], start=1):
+    print(f"\nRank: {rank}")
+    print(f"RRF Score: {score:.5f}")
+    print(f"Content: {doc.page_content[:200]}")
+# should see the retrieved documents sorted by their RRF scores
