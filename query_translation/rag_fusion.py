@@ -158,3 +158,86 @@ queries = generate_queries.invoke({
 
 for query in queries:
     print(query)
+# Expected output (actual wording varies):
+"""
+    What is task decomposition in AI agents?
+    How do LLM agents split complex tasks?
+    What are the different approaches to task decomposition?
+    How does task decomposition support autonomous AI planning?
+"""
+# Reciprocal Rank Fusion (RRF)
+# rand documents and keep top k ranked document to pass to LLM for final answer generation
+
+# Imagine these results:
+# Document	Query 1	    Query 2	    Query 3	    Query 4
+# Doc A	    Rank 1	    Rank 2	    Rank 1	    Not found
+# Doc B	    Rank 2	    Rank 1	    Not found	Rank 3
+# Doc C	    Rank 3	    Not found	Rank 2	    Rank 1
+# Doc D	    Not found	Rank 3	    Rank 3	    Rank 2
+
+# Implement Reciprocal Rank Fusion
+
+
+# Instead of serializing documents with dumps() and loads(), 
+# we'll keep the original Document objects and identify duplicates using their text and metadata.
+def reciprocal_rank_fusion(
+    results: list[list[Document]],
+    k: int = 60
+) -> list[tuple[Document, float]]:
+    # fused_scores stores each document's accumulated RRF score.
+    # documents stores the actual LangChain Document objects.
+    fused_scores = {}
+    documents = {}
+    
+    # Iterate over search results
+    for docs in results:
+
+        # The input contains multiple lists.
+        # results = [
+        #     [doc_A, doc_B, doc_C],
+        #     [doc_B, doc_A, doc_D],
+        #     [doc_A, doc_C, doc_D],
+        #     [doc_C, doc_B, doc_D]
+        # ]
+        # Each inner list contains documents retrieved using one generated query.
+        # use start=1 because RRF commonly defines ranks beginning at 1.
+        for rank, doc in enumerate(docs, start=1):
+
+            # Identify the document by its content and metadata
+            # This generates a key containing the document text and metadata.
+            # use it to recognize the same document across multiple searches
+            doc_key = (
+                doc.page_content,
+                repr(sorted(doc.metadata.items()))
+            )
+            # NOTE >>> For production, a stable chunk ID assigned when indexing is preferable.
+            # This implementation is sufficient for the learning example, 
+            # assuming the metadata values are consistently represented.
+
+            if doc_key not in fused_scores:
+                fused_scores[doc_key] = 0.0
+                documents[doc_key] = doc
+
+            # Calculate RRF score
+            # Every time the document appears in a result list, we add its rank contribution.
+            fused_scores[doc_key] += 1 / (rank + k)
+
+    # Sort documents by their RRF scores
+    reranked_results = sorted(
+        fused_scores.items(),
+        key=lambda item: item[1],
+        reverse=True
+    )
+    # Each result contains:
+    # (Document, RRF_score)
+    # For example:
+    # [
+    #     (Document(page_content="..."), 0.0489),
+    #     (Document(page_content="..."), 0.0484),
+    #     (Document(page_content="..."), 0.0323)
+    # ]
+
+    return [
+        (documents[doc_key], score)
+        for doc_key, score in reranked_results
+    ]
