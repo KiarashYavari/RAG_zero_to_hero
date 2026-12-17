@@ -274,3 +274,6 @@ for rank, (doc, score) in enumerate(docs[:5], start=1):
     print(f"RRF Score: {score:.5f}")
     print(f"Content: {doc.page_content[:200]}")
 # should see the retrieved documents sorted by their RRF scores
+
+# to do: Build the final RAG chain
+# pass our reranked documents to Gemini so it can answer the original question
